@@ -39,7 +39,7 @@ export const AuthProvider = ({ children }) => {
       setUser(response.data.user);
       return { success: true };
     } catch (err) {
-      setError(err.response?.data?.message || 'Ошибка регистрации');
+      setError(err.response?.data?.message || 'Ошибка ');
       return { success: false, error: err.response?.data?.message };
     }
   };
