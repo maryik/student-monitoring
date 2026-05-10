@@ -10,18 +10,14 @@ const {
   getLatestResults
 } = require('../controllers/surveyController');
 
-// Все маршруты требуют авторизации
+// Используем middleware (теперь он не блокирует)
 router.use(authMiddleware);
 
-// Получить все вопросы
+// Все маршруты работают
 router.get('/questions', getQuestions);
-
-// Работа с опросом
 router.post('/start', startSurvey);
 router.post('/answer', saveAnswer);
 router.post('/complete', completeSurvey);
-
-// Получить историю и результаты
 router.get('/student/:studentId', getStudentSurveys);
 router.get('/results/:studentId', getLatestResults);
 

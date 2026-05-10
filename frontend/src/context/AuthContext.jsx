@@ -24,8 +24,11 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await api.get('/api/profile/me');
       setUser(response.data.user);
+      localStorage.setItem('user', JSON.stringify(response.data.user));
     } catch (err) {
+      console.error('Ошибка проверки авторизации:', err);
       localStorage.removeItem('token');
+      localStorage.removeItem('user');
     } finally {
       setLoading(false);
     }
@@ -36,29 +39,36 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await api.post('/api/auth/register', userData);
       localStorage.setItem('token', response.data.token);
+      localStorage.setItem('user', JSON.stringify(response.data.user));
       setUser(response.data.user);
       return { success: true };
     } catch (err) {
-      setError(err.response?.data?.message || 'Ошибка ');
+      setError(err.response?.data?.message || 'Ошибка регистрации');
       return { success: false, error: err.response?.data?.message };
     }
   };
 
+  // Функция login - ПРАВИЛЬНО РАСПОЛОЖЕНА внутри AuthProvider
   const login = async (email, password) => {
     setError(null);
     try {
       const response = await api.post('/api/auth/login', { email, password });
-      localStorage.setItem('token', response.data.token);
-      setUser(response.data.user);
+      const { token, user } = response.data;
+      
+      localStorage.setItem('token', token);
+      localStorage.setItem('user', JSON.stringify(user));
+      setUser(user);
       return { success: true };
     } catch (err) {
-      setError(err.response?.data?.message || 'Ошибка входа');
-      return { success: false, error: err.response?.data?.message };
+      const errorMessage = err.response?.data?.message || 'Ошибка входа';
+      setError(errorMessage);
+      return { success: false, error: errorMessage };
     }
   };
 
   const logout = () => {
     localStorage.removeItem('token');
+    localStorage.removeItem('user');
     setUser(null);
   };
 

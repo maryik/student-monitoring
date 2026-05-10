@@ -1,22 +1,28 @@
+// controllers/dashboardController.js
 const User = require('../models/User');
 const Survey = require('../models/Survey');
 
 // Получить статистику для дашборда
 exports.getDashboardStats = async (req, res) => {
   try {
-    // 1. Количество студентов
-    const totalStudents = await User.countDocuments({ role: 'student', isActive: true });
+    console.log('🔄 Загрузка статистики дашборда...');
+    
+    // 1. Количество студентов (убираем isActive)
+    const totalStudents = await User.countDocuments({ role: 'student' });
+    console.log('📊 Всего студентов:', totalStudents);
     
     // 2. Количество групп (уникальные группы среди студентов)
     const groups = await User.distinct('group', { role: 'student', group: { $ne: null, $ne: '' } });
     const totalGroups = groups.length;
+    console.log('📊 Всего групп:', totalGroups);
     
     // 3. Средний результат опросов по всем студентам
     const completedSurveys = await Survey.find({ isCompleted: true });
+    console.log('📊 Завершенных опросов:', completedSurveys.length);
     
     let avgTotalScore = 0;
     if (completedSurveys.length > 0) {
-      const totalSum = completedSurveys.reduce((sum, survey) => sum + survey.totalScore, 0);
+      const totalSum = completedSurveys.reduce((sum, survey) => sum + (survey.totalScore || 0), 0);
       avgTotalScore = totalSum / completedSurveys.length;
     }
     
@@ -33,6 +39,7 @@ exports.getDashboardStats = async (req, res) => {
       medium: await Survey.countDocuments({ isCompleted: true, overallLevel: 'medium' }),
       low: await Survey.countDocuments({ isCompleted: true, overallLevel: 'low' })
     };
+    console.log('📊 Распределение по уровням:', levelDistribution);
     
     // 6. Последние прохождения опросов (за последние 10 часов)
     const tenHoursAgo = new Date(Date.now() - 10 * 60 * 60 * 1000);
@@ -44,14 +51,14 @@ exports.getDashboardStats = async (req, res) => {
     .limit(10)
     .select('studentName group totalScore overallLevel completedAt');
     
-    // 7. Топ-5 студентов с лучшими результатами (последние результаты)
+    // 7. Топ-5 студентов с лучшими результатами
     // Получаем последний опрос каждого студента
-    const allStudents = await User.find({ role: 'student', isActive: true }).select('_id fullName group');
+    const allStudents = await User.find({ role: 'student' }).select('_id fullName group');
     const topStudentsList = [];
     
     for (const student of allStudents) {
       const latestSurvey = await Survey.findOne({ 
-        studentId: student._id, 
+        studentId: student._id.toString(), 
         isCompleted: true 
       }).sort({ completedAt: -1 });
       
@@ -59,8 +66,8 @@ exports.getDashboardStats = async (req, res) => {
         topStudentsList.push({
           studentName: student.fullName,
           group: student.group || '—',
-          totalScore: latestSurvey.totalScore,
-          overallLevel: latestSurvey.overallLevel,
+          totalScore: latestSurvey.totalScore || 0,
+          overallLevel: latestSurvey.overallLevel || 'medium',
           completedAt: latestSurvey.completedAt
         });
       }
@@ -68,13 +75,13 @@ exports.getDashboardStats = async (req, res) => {
     
     // Сортируем по убыванию балла и берем топ-5
     const topStudents = topStudentsList
-      .sort((a, b) => b.totalScore - a.totalScore)
+      .sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0))
       .slice(0, 5);
+    console.log('📊 Топ студентов:', topStudents.length);
     
     // 8. Статистика по категориям (средние баллы по всем опросам)
     const categoryStats = {};
     completedSurveys.forEach(survey => {
-      // Преобразуем Map в обычный объект, если это Map
       let categoryAverages = survey.categoryAverages;
       
       // Если это Map (Mongoose Map), конвертируем в объект
@@ -95,7 +102,7 @@ exports.getDashboardStats = async (req, res) => {
     
     const averageCategoryScores = {};
     for (const [category, data] of Object.entries(categoryStats)) {
-      averageCategoryScores[category] = data.total / data.count;
+      averageCategoryScores[category] = Number((data.total / data.count).toFixed(2));
     }
     
     // Преобразуем recentSurveys в формат с readable датой
@@ -122,28 +129,10 @@ exports.getDashboardStats = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Ошибка получения статистики:', error);
+    console.error('❌ Ошибка получения статистики:', error);
     res.status(500).json({ message: 'Ошибка получения статистики', error: error.message });
   }
 };
-
-// Вспомогательная функция для форматирования относительного времени
-function formatRelativeTime(date) {
-  const now = new Date();
-  const diffMs = now - new Date(date);
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  const diffMinutes = Math.floor(diffMs / (1000 * 60));
-  
-  if (diffMinutes < 1) {
-    return 'только что';
-  } else if (diffMinutes < 60) {
-    return `${diffMinutes} мин назад`;
-  } else if (diffHours < 24) {
-    return `${diffHours} ч назад`;
-  } else {
-    return new Date(date).toLocaleDateString('ru-RU');
-  }
-}
 
 // Получить динамику опросов по дням (для графика)
 exports.getSurveyTrend = async (req, res) => {
@@ -165,7 +154,7 @@ exports.getSurveyTrend = async (req, res) => {
         dailyData[date] = { count: 0, totalScore: 0 };
       }
       dailyData[date].count += 1;
-      dailyData[date].totalScore += survey.totalScore;
+      dailyData[date].totalScore += survey.totalScore || 0;
     });
     
     const trend = Object.entries(dailyData).map(([date, data]) => ({
@@ -176,6 +165,25 @@ exports.getSurveyTrend = async (req, res) => {
     
     res.json({ success: true, trend });
   } catch (error) {
+    console.error('❌ Ошибка получения динамики:', error);
     res.status(500).json({ message: 'Ошибка получения динамики', error: error.message });
   }
 };
+
+// Вспомогательная функция для форматирования относительного времени
+function formatRelativeTime(date) {
+  const now = new Date();
+  const diffMs = now - new Date(date);
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+  const diffMinutes = Math.floor(diffMs / (1000 * 60));
+  
+  if (diffMinutes < 1) {
+    return 'только что';
+  } else if (diffMinutes < 60) {
+    return `${diffMinutes} мин назад`;
+  } else if (diffHours < 24) {
+    return `${diffHours} ч назад`;
+  } else {
+    return new Date(date).toLocaleDateString('ru-RU');
+  }
+}

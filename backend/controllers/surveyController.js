@@ -16,9 +16,16 @@ exports.getQuestions = async (req, res) => {
 // Начать новый опрос
 exports.startSurvey = async (req, res) => {
   try {
-    const { studentId, studentName, group, course = 1 } = req.body;
+    // Берём данные из req.user (если есть) или из тела запроса
+    const studentId = req.user?.studentId || req.body.studentId;
+    const studentName = req.user?.studentName || req.body.studentName;
+    const group = req.user?.group || req.body.group;
+    const course = req.user?.course || req.body.course || 1;
     
-    // Проверяем, есть ли незавершённый опрос
+    if (!studentId) {
+      return res.status(400).json({ message: 'studentId обязателен' });
+    }
+    
     const existingSurvey = await Survey.findOne({ 
       studentId, 
       isCompleted: false 
@@ -32,11 +39,10 @@ exports.startSurvey = async (req, res) => {
       });
     }
     
-    // Создаём новый опрос
     const survey = new Survey({
       studentId,
-      studentName,
-      group,
+      studentName: studentName || 'Студент',
+      group: group || 'Не указана',
       course,
       answers: [],
       isCompleted: false
@@ -50,6 +56,7 @@ exports.startSurvey = async (req, res) => {
       message: 'Опрос начат'
     });
   } catch (error) {
+    console.error('Ошибка начала опроса:', error);
     res.status(500).json({ message: 'Ошибка начала опроса', error: error.message });
   }
 };
@@ -69,7 +76,6 @@ exports.saveAnswer = async (req, res) => {
       return res.status(400).json({ message: 'Категория не найдена' });
     }
     
-    // Сохраняем ответ
     survey.answers.push({
       questionId: questionIndex + 1,
       category: category.name,
@@ -79,69 +85,87 @@ exports.saveAnswer = async (req, res) => {
     
     await survey.save();
     
+    const totalQuestions = questions.categories.reduce((sum, cat) => sum + cat.questions.length, 0);
+    
     res.json({
       success: true,
       message: 'Ответ сохранён',
       progress: survey.answers.length,
-      total: 75 // Всего 15 категорий × 5 вопросов = 75
+      total: totalQuestions
     });
   } catch (error) {
+    console.error('Ошибка сохранения ответа:', error);
     res.status(500).json({ message: 'Ошибка сохранения ответа', error: error.message });
   }
 };
 
-// Завершить опрос и получить результаты
+// Завершить опрос
 exports.completeSurvey = async (req, res) => {
   try {
     const { surveyId } = req.body;
+    
+    if (!surveyId) {
+      return res.status(400).json({ message: 'surveyId обязателен' });
+    }
     
     const survey = await Survey.findById(surveyId);
     if (!survey) {
       return res.status(404).json({ message: 'Опрос не найден' });
     }
     
-    if (survey.answers.length !== 75) {
+    const totalQuestions = questions.categories.reduce((sum, cat) => sum + cat.questions.length, 0);
+    
+    if (survey.answers.length !== totalQuestions) {
       return res.status(400).json({ 
-        message: 'Опрос не завершён', 
+        message: `Опрос не завершён. Отвечено ${survey.answers.length} из ${totalQuestions} вопросов`, 
         progress: survey.answers.length,
-        total: 75 
+        total: totalQuestions 
       });
     }
     
-    const results = survey.calculateResults();
+    const categories = {};
+    survey.answers.forEach(answer => {
+      if (!categories[answer.category]) {
+        categories[answer.category] = { total: 0, count: 0 };
+      }
+      categories[answer.category].total += answer.score;
+      categories[answer.category].count += 1;
+    });
+    
+    const categoryAverages = {};
+    for (const [category, data] of Object.entries(categories)) {
+      categoryAverages[category] = Number((data.total / data.count).toFixed(2));
+    }
+    
+    const totalSum = survey.answers.reduce((sum, a) => sum + a.score, 0);
+    const totalScore = Number((totalSum / survey.answers.length).toFixed(2));
+    
+    let overallLevel = 'medium';
+    if (totalScore >= 3.5) overallLevel = 'high';
+    else if (totalScore >= 2.5) overallLevel = 'sufficient';
+    else if (totalScore >= 1.5) overallLevel = 'medium';
+    else overallLevel = 'low';
+    
+    survey.totalScore = totalScore;
+    survey.overallLevel = overallLevel;
+    survey.categoryAverages = categoryAverages;
+    survey.isCompleted = true;
+    survey.completedAt = new Date();
+    
     await survey.save();
     
     res.json({
       success: true,
       message: 'Опрос завершён',
       results: {
-        totalScore: results.totalScore,
-        overallLevel: results.overallLevel,
-        categoryAverages: results.categoryAverages,
-        survey
+        totalScore: survey.totalScore,
+        overallLevel: survey.overallLevel,
+        categoryAverages: survey.categoryAverages
       }
     });
   } catch (error) {
+    console.error('Ошибка завершения опроса:', error);
     res.status(500).json({ message: 'Ошибка завершения опроса', error: error.message });
-  }
-};
-
-// Получить историю опросов студента
-exports.getStudentSurveys = async (req, res) => {
-  try {
-    const { studentId } = req.params;
-    
-    const surveys = await Survey.find({ 
-      studentId, 
-      isCompleted: true 
-    }).sort({ completedAt: -1 });
-    
-    res.json({
-      success: true,
-      surveys
-    });
-  } catch (error) {
-    res.status(500).json({ message: 'Ошибка получения истории', error: error.message });
   }
 };
 
@@ -149,9 +173,18 @@ exports.getStudentSurveys = async (req, res) => {
 exports.getLatestResults = async (req, res) => {
   try {
     const { studentId } = req.params;
+    const actualStudentId = studentId || req.user?.studentId;
+    
+    if (!actualStudentId || actualStudentId === 'undefined') {
+      return res.json({
+        success: true,
+        hasResults: false,
+        message: 'ID студента не указан'
+      });
+    }
     
     const latestSurvey = await Survey.findOne({ 
-      studentId, 
+      studentId: actualStudentId, 
       isCompleted: true 
     }).sort({ completedAt: -1 });
     
@@ -174,6 +207,43 @@ exports.getLatestResults = async (req, res) => {
       }
     });
   } catch (error) {
+    console.error('Ошибка получения результатов:', error);
     res.status(500).json({ message: 'Ошибка получения результатов', error: error.message });
+  }
+};
+
+// Получить все опросы студента
+exports.getStudentSurveys = async (req, res) => {
+  try {
+    const { studentId } = req.params;
+    const actualStudentId = studentId || req.user?.studentId;
+    
+    if (!actualStudentId || actualStudentId === 'undefined') {
+      return res.json({
+        success: true,
+        surveys: [],
+        message: 'ID студента не указан'
+      });
+    }
+    
+    const surveys = await Survey.find({ 
+      studentId: actualStudentId
+    }).sort({ createdAt: -1 });
+    
+    res.json({
+      success: true,
+      surveys: surveys.map(survey => ({
+        id: survey._id,
+        isCompleted: survey.isCompleted,
+        totalScore: survey.totalScore,
+        overallLevel: survey.overallLevel,
+        completedAt: survey.completedAt,
+        createdAt: survey.createdAt,
+        answersCount: survey.answers.length
+      }))
+    });
+  } catch (error) {
+    console.error('Ошибка получения опросов студента:', error);
+    res.status(500).json({ message: 'Ошибка получения опросов', error: error.message });
   }
 };

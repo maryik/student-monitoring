@@ -49,10 +49,18 @@ function Dashboard() {
 
   const loadSurveyResults = async () => {
     try {
-      const response = await api.get(`/api/survey/results/${user._id}`);
+      // ИСПРАВЛЕНО: используем studentId или _id
+      const studentId = user?.studentId || user?._id;
+      console.log('Загрузка результатов для studentId:', studentId);
+      
+      const response = await api.get(`/api/survey/results/${studentId}`);
+      console.log('Ответ сервера:', response.data);
+      
       if (response.data.hasResults) {
         setHasSurveyResults(true);
         setLatestResults(response.data.results);
+      } else {
+        console.log('Нет результатов для студента:', studentId);
       }
     } catch (error) {
       console.error('Ошибка загрузки результатов:', error);
@@ -75,6 +83,7 @@ function Dashboard() {
   };
 
   const formatDate = (date) => {
+    if (!date) return 'неизвестно';
     const d = new Date(date);
     const now = new Date();
     const diffHours = Math.floor((now - d) / (1000 * 60 * 60));
@@ -106,15 +115,16 @@ function Dashboard() {
           {/* Welcome Banner */}
           <div className="bg-gradient-to-r from-primary-600 to-primary-700 rounded-2xl p-8 text-white">
             <h1 className="text-3xl font-bold mb-2">
-              Добро пожаловать, {user?.fullName?.split(' ')[0]}!
+              Добро пожаловать, {user?.fullName?.split(' ')[0] || user?.studentName?.split(' ')[0] || 'Студент'}!
             </h1>
             <p className="text-primary-100">
               Следите за своим прогрессом и улучшайте результаты
             </p>
           </div>
 
-          {/* Кнопка опроса */}
+          {/* Кнопка опроса и результаты */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Кнопка опроса */}
             <button
               onClick={() => navigate('/survey')}
               className="bg-gradient-to-r from-green-500 to-green-600 rounded-2xl p-6 text-white text-left hover:shadow-xl transition-all group"
@@ -128,16 +138,16 @@ function Dashboard() {
                   </p>
                 </div>
                 <div className="text-right">
-                  <div className="text-3xl font-bold">15</div>
-                  <div className="text-xs opacity-80">категорий</div>
-                  <div className="text-2xl font-bold mt-2">75</div>
+                  <div className="text-2xl font-bold">4</div>
+                  <div className="text-xs opacity-80">категории</div>
+                  <div className="text-2xl font-bold mt-2">20</div>
                   <div className="text-xs opacity-80">вопросов</div>
                 </div>
               </div>
             </button>
 
             {/* Результаты прошлого опроса */}
-            {hasSurveyResults && latestResults && (
+            {hasSurveyResults && latestResults ? (
               <div className="bg-white rounded-2xl shadow-sm p-6 border-2 border-primary-100">
                 <div className="flex items-start justify-between mb-4">
                   <div>
@@ -146,12 +156,12 @@ function Dashboard() {
                       <h2 className="text-lg font-semibold text-gray-900">Ваш последний результат</h2>
                     </div>
                     <p className="text-gray-500 text-sm">
-                      {new Date(latestResults.completedAt).toLocaleDateString('ru-RU')}
+                      {latestResults.completedAt ? new Date(latestResults.completedAt).toLocaleDateString('ru-RU') : 'Дата не указана'}
                     </p>
                   </div>
                   <div className="text-center">
                     <div className="text-3xl font-bold text-primary-600">
-                      {latestResults.totalScore.toFixed(1)}
+                      {latestResults.totalScore?.toFixed(1) || '0'}
                     </div>
                     <div className="text-xs text-gray-500">из 4</div>
                   </div>
@@ -161,15 +171,47 @@ function Dashboard() {
                   const levelInfo = getLevelInfo(latestResults.overallLevel);
                   return (
                     <div className={`${levelInfo.bg} rounded-xl p-3`}>
-                      <p className={`text-sm font-semibold ${levelInfo.color}`}>
+                      <p className={`text-sm font-semibold ${levelInfo.color} text-center`}>
                         {levelInfo.text} уровень
                       </p>
                     </div>
                   );
                 })()}
               </div>
+            ) : (
+              <div className="bg-gray-50 rounded-2xl p-6 text-center border-2 border-dashed border-gray-200">
+                <ClipboardList className="w-12 h-12 text-gray-400 mx-auto mb-3" />
+                <p className="text-gray-500">У вас пока нет результатов</p>
+                <p className="text-sm text-gray-400 mt-1">Пройдите опрос, чтобы увидеть результаты</p>
+              </div>
             )}
           </div>
+
+          {/* Дополнительная информация */}
+          {hasSurveyResults && latestResults && latestResults.categoryAverages && (
+            <div className="bg-white rounded-2xl shadow-sm p-6">
+              <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
+                <TrendingUp className="w-5 h-5 text-primary-600" />
+                Результаты по категориям
+              </h2>
+              <div className="space-y-4">
+                {Object.entries(latestResults.categoryAverages).map(([category, score]) => (
+                  <div key={category}>
+                    <div className="flex justify-between text-sm mb-1">
+                      <span className="text-gray-700">{category}</span>
+                      <span className="font-medium text-gray-900">{score.toFixed(1)} / 4</span>
+                    </div>
+                    <div className="w-full bg-gray-200 rounded-full h-2">
+                      <div 
+                        className="bg-primary-600 rounded-full h-2 transition-all"
+                        style={{ width: `${(score / 4) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </Layout>
     );
@@ -202,7 +244,7 @@ function Dashboard() {
                   </div>
                   <h3 className="text-gray-500 text-sm">Всего студентов</h3>
                 </div>
-                <p className="text-3xl font-bold text-gray-900">{stats.totalStudents}</p>
+                <p className="text-3xl font-bold text-gray-900">{stats.totalStudents || 0}</p>
                 <p className="text-xs text-gray-400 mt-1">активных</p>
               </div>
 
@@ -213,7 +255,7 @@ function Dashboard() {
                   </div>
                   <h3 className="text-gray-500 text-sm">Группы</h3>
                 </div>
-                <p className="text-3xl font-bold text-gray-900">{stats.totalGroups}</p>
+                <p className="text-3xl font-bold text-gray-900">{stats.totalGroups || 0}</p>
                 <p className="text-xs text-gray-400 mt-1">всего групп</p>
               </div>
 
@@ -224,7 +266,7 @@ function Dashboard() {
                   </div>
                   <h3 className="text-gray-500 text-sm">Средний балл</h3>
                 </div>
-                <p className="text-3xl font-bold text-gray-900">{stats.avgTotalScore}</p>
+                <p className="text-3xl font-bold text-gray-900">{stats.avgTotalScore || 0}</p>
                 <p className="text-xs text-gray-400 mt-1">из 4 (по опросам)</p>
               </div>
 
@@ -235,91 +277,8 @@ function Dashboard() {
                   </div>
                   <h3 className="text-gray-500 text-sm">Прошли опрос</h3>
                 </div>
-                <p className="text-3xl font-bold text-gray-900">{stats.surveyParticipationRate}%</p>
+                <p className="text-3xl font-bold text-gray-900">{stats.surveyParticipationRate || 0}%</p>
                 <p className="text-xs text-gray-400 mt-1">от всех студентов</p>
-              </div>
-            </div>
-
-            {/* Распределение по уровням */}
-            <div className="bg-white rounded-2xl shadow-sm p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
-                <BarChart3 className="w-5 h-5 text-primary-600" />
-                Распределение по уровням воспитанности
-              </h2>
-              <div className="grid grid-cols-4 gap-4">
-                {[
-                  { level: 'high', label: 'Высокий', color: 'bg-green-500', count: stats.levelDistribution.high },
-                  { level: 'sufficient', label: 'Достаточный', color: 'bg-blue-500', count: stats.levelDistribution.sufficient },
-                  { level: 'medium', label: 'Средний', color: 'bg-yellow-500', count: stats.levelDistribution.medium },
-                  { level: 'low', label: 'Низкий', color: 'bg-red-500', count: stats.levelDistribution.low }
-                ].map(item => (
-                  <div key={item.level} className="text-center">
-                    <div className={`${item.color} rounded-xl p-3 text-white`}>
-                      <div className="text-2xl font-bold">{item.count}</div>
-                      <div className="text-xs">{item.label}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Последние прохождения */}
-            <div className="bg-white rounded-2xl shadow-sm p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
-                <Clock className="w-5 h-5 text-primary-600" />
-                Последние прохождения (за 10 часов)
-              </h2>
-              {stats.recentSurveys.length === 0 ? (
-                <p className="text-gray-500 text-center py-8">Нет прохождений за последние 10 часов</p>
-              ) : (
-                <div className="space-y-3">
-                  {stats.recentSurveys.map((survey, idx) => {
-                    const levelInfo = getLevelInfo(survey.overallLevel);
-                    return (
-                      <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
-                        <div>
-                          <p className="font-medium text-gray-900">{survey.studentName}</p>
-                          <p className="text-sm text-gray-500">Группа {survey.group}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-lg font-bold text-primary-600">{survey.totalScore.toFixed(1)}</p>
-                          <p className={`text-xs ${levelInfo.color}`}>{levelInfo.text}</p>
-                          <p className="text-xs text-gray-400">{formatDate(survey.completedAt)}</p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Топ студентов */}
-            <div className="bg-white rounded-2xl shadow-sm p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-yellow-500" />
-                Топ-5 студентов по результатам
-              </h2>
-              <div className="space-y-3">
-                {stats.topStudents.map((student, idx) => {
-                  const levelInfo = getLevelInfo(student.overallLevel);
-                  return (
-                    <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-xl">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center font-bold text-primary-600">
-                          {idx + 1}
-                        </div>
-                        <div>
-                          <p className="font-medium text-gray-900">{student.studentName}</p>
-                          <p className="text-sm text-gray-500">Группа {student.group}</p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-lg font-bold text-primary-600">{student.totalScore.toFixed(1)}</p>
-                        <p className={`text-xs ${levelInfo.color}`}>{levelInfo.text}</p>
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             </div>
           </>
